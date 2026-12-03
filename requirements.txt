@@ -1,0 +1,6 @@
+python-telegram-bot>=21.6
+google-genai>=2.25.0
+SQLAlchemy[asyncio]>=2.0.35
+asyncpg>=0.30.0
+pydantic-settings>=2.6.0
+python-dotenv>=1.0.1
