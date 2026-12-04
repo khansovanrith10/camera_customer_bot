@@ -1,10 +1,116 @@
 from decimal import Decimal
+import json
+import re
 from typing import Any, Optional, Sequence
 
-from sqlalchemy import String, cast, desc, func, or_, select
+from sqlalchemy import String, and_, cast, desc, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import ConversationMessage, Customer, InquiryTicket, Product
+
+_SEARCH_STOPWORDS = frozenset(
+    {
+        "do",
+        "you",
+        "have",
+        "any",
+        "is",
+        "are",
+        "the",
+        "an",
+        "for",
+        "me",
+        "my",
+        "in",
+        "on",
+        "to",
+        "of",
+        "and",
+        "or",
+        "with",
+        "what",
+        "which",
+        "can",
+        "want",
+        "need",
+        "looking",
+        "please",
+        "hi",
+        "hello",
+        "hey",
+        "price",
+        "cost",
+        "how",
+        "much",
+        "about",
+        "tell",
+        "recommend",
+        "best",
+        "good",
+        "shop",
+        "sell",
+        "under",
+        "over",
+        "below",
+        "above",
+        "there",
+        "some",
+        "this",
+        "that",
+        "does",
+        "support",
+    }
+)
+
+_KHMER_SEARCH_KEYWORDS = (
+    "កាមេរ៉ា",
+    "វ៉ាយហ្វាយ",
+    "ខាងក្រៅ",
+    "ក្នុងផ្ទះ",
+    "រ៉ោតទ័រ",
+    "ស្វីច",
+    "មេម៉ូរី",
+    "ពណ៌",
+    "យប់",
+    "សុវត្ថិភាព",
+    "ឯកជនភាព",
+    "ស៊ីរ៉ែន",
+    "សារ៉ែន",
+    "វិល",
+    "កែវ",
+    "ឡេន",
+    "បណ្តាញ",
+    "បណ្ដាញ",
+)
+
+_KHMER_TOKEN_RE = re.compile(r"[\u1780-\u17FF]+")
+_LATIN_TOKEN_RE = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
+
+
+def _extract_search_tokens(query: str) -> list[str]:
+    lowered = query.lower()
+    tokens: list[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        if tok and tok not in seen:
+            seen.add(tok)
+            tokens.append(tok)
+
+    for tok in _LATIN_TOKEN_RE.findall(lowered):
+        if len(tok) >= 2 and tok not in _SEARCH_STOPWORDS:
+            _add(tok)
+
+    for kw in _KHMER_SEARCH_KEYWORDS:
+        if kw in query:
+            _add(kw)
+
+    for tok in _KHMER_TOKEN_RE.findall(query):
+        if 2 <= len(tok) <= 12:
+            _add(tok)
+
+    return tokens[:10]
 
 
 class CustomerRepository:
@@ -80,43 +186,76 @@ class ProductRepository:
         min_price: Optional[Decimal] = None,
         max_price: Optional[Decimal] = None,
         in_stock_only: bool = False,
-        limit: int = 20,
+        exclude_unpriced: bool = False,
+        limit: Optional[int] = 20,
     ) -> Sequence[Product]:
         stmt = select(Product).where(Product.is_active.is_(True))
         if category:
             stmt = stmt.where(Product.category == category)
+        if exclude_unpriced:
+            stmt = stmt.where(Product.price_usd > 0)
         if min_price is not None:
             stmt = stmt.where(Product.price_usd >= min_price)
         if max_price is not None:
             stmt = stmt.where(Product.price_usd <= max_price)
         if in_stock_only:
             stmt = stmt.where(Product.stock_qty > 0)
-        stmt = stmt.order_by(Product.stock_qty.desc(), Product.price_usd.asc()).limit(limit)
+        stmt = stmt.order_by(Product.stock_qty.desc(), Product.price_usd.asc())
+        if limit is not None:
+            stmt = stmt.limit(limit)
         result = await self.session.execute(stmt)
         return result.scalars().all()
 
     async def search(self, query: str, limit: int = 10) -> Sequence[Product]:
-        """Search products across name, brand, category, SKU, and descriptions."""
-        tokens = [tok.strip() for tok in query.split() if len(tok.strip()) >= 2]
-        stmt = select(Product).where(Product.is_active.is_(True))
-        if tokens:
-            for tok in tokens[:6]:
-                pattern = f"%{tok}%"
-                stmt = stmt.where(
-                    or_(
-                        Product.name.ilike(pattern),
-                        Product.name_km.ilike(pattern),
-                        Product.brand.ilike(pattern),
-                        Product.category.ilike(pattern),
-                        Product.sku.ilike(pattern),
-                        Product.description_en.ilike(pattern),
-                        Product.description_km.ilike(pattern),
-                        cast(Product.specs, String).ilike(pattern),
-                    )
+        """Search products across name, brand, category, SKU, specs, and descriptions."""
+        tokens = _extract_search_tokens(query)
+        if not tokens:
+            return []
+
+        token_filters = []
+        for tok in tokens:
+            pattern = f"%{tok}%"
+            token_filters.append(
+                or_(
+                    Product.name.ilike(pattern),
+                    Product.name_km.ilike(pattern),
+                    Product.brand.ilike(pattern),
+                    Product.category.ilike(pattern),
+                    Product.sku.ilike(pattern),
+                    Product.description_en.ilike(pattern),
+                    Product.description_km.ilike(pattern),
+                    cast(Product.specs, String).ilike(pattern),
                 )
-        stmt = stmt.order_by(Product.stock_qty.desc(), Product.price_usd.asc()).limit(limit)
+            )
+
+        stmt = (
+            select(Product)
+            .where(Product.is_active.is_(True), or_(*token_filters))
+            .order_by(Product.stock_qty.desc(), Product.price_usd.asc())
+        )
         result = await self.session.execute(stmt)
-        return result.scalars().all()
+        candidates = list(result.scalars().all())
+        if len(candidates) <= 1 or len(tokens) == 1:
+            return candidates[:limit]
+
+        def _relevance_score(product: Product) -> tuple[int, int, Decimal]:
+            haystack = " ".join(
+                [
+                    product.name or "",
+                    product.name_km or "",
+                    product.brand or "",
+                    product.category or "",
+                    product.sku or "",
+                    product.description_en or "",
+                    product.description_km or "",
+                    json.dumps(product.specs, ensure_ascii=False) if product.specs else "",
+                ]
+            ).lower()
+            hits = sum(1 for tok in tokens if tok in haystack)
+            return (hits, 1 if product.stock_qty > 0 else 0, -product.price_usd)
+
+        candidates.sort(key=_relevance_score, reverse=True)
+        return candidates[:limit]
 
     async def list_categories(self) -> list[tuple[str, int]]:
         stmt = (
@@ -188,10 +327,47 @@ class ConversationRepository:
 
 
 class InquiryRepository:
-    """Data-access operations for customer quote & support tickets."""
+    """Data-access operations for customer order, quote, and support tickets."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def create_order_request(
+        self, customer_id: int, product_id: int
+    ) -> tuple[InquiryTicket, bool]:
+        order_request_filter = and_(
+            InquiryTicket.inquiry_type == "order_request",
+            InquiryTicket.status == "open",
+        )
+        stmt = (
+            pg_insert(InquiryTicket)
+            .values(
+                customer_id=customer_id,
+                product_id=product_id,
+                inquiry_type="order_request",
+                status="open",
+                notes="Customer requested an order; awaiting staff confirmation.",
+            )
+            .on_conflict_do_nothing(
+                index_elements=[InquiryTicket.customer_id, InquiryTicket.product_id],
+                index_where=order_request_filter,
+            )
+            .returning(InquiryTicket.id)
+        )
+        result = await self.session.execute(stmt)
+        ticket_id = result.scalar_one_or_none()
+        created = ticket_id is not None
+
+        if created:
+            ticket_stmt = select(InquiryTicket).where(InquiryTicket.id == ticket_id)
+        else:
+            ticket_stmt = select(InquiryTicket).where(
+                InquiryTicket.customer_id == customer_id,
+                InquiryTicket.product_id == product_id,
+                order_request_filter,
+            )
+        ticket_result = await self.session.execute(ticket_stmt)
+        return ticket_result.scalar_one(), created
 
     async def create_ticket(
         self,

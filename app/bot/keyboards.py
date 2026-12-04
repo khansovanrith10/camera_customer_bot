@@ -52,28 +52,24 @@ def build_categories_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
     rows.append([InlineKeyboardButton(back_label, callback_data="menu:main")])
     return InlineKeyboardMarkup(rows)
 
-
 def build_budget_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
     """Build budget range filter buttons."""
     code = normalize_language(lang)
     if code == "km":
         rows = [
-            [InlineKeyboardButton("ក្រោម $500", callback_data="budget:0:500")],
-            [InlineKeyboardButton("$500 - $1,200", callback_data="budget:500:1200")],
-            [InlineKeyboardButton("$1,200 - $2,500", callback_data="budget:1200:2500")],
-            [InlineKeyboardButton("លើសពី $2,500", callback_data="budget:2500:99999")],
+            [InlineKeyboardButton("ក្រោម $50", callback_data="budget:0:50")],
+            [InlineKeyboardButton("$50 - $100", callback_data="budget:50:100")],
+            [InlineKeyboardButton("លើសពី $100", callback_data="budget:100:999999")],
             [InlineKeyboardButton("⬅️ ត្រឡប់ក្រោយ", callback_data="menu:main")],
         ]
     else:
         rows = [
-            [InlineKeyboardButton("Under $500", callback_data="budget:0:500")],
-            [InlineKeyboardButton("$500 - $1,200", callback_data="budget:500:1200")],
-            [InlineKeyboardButton("$1,200 - $2,500", callback_data="budget:1200:2500")],
-            [InlineKeyboardButton("Over $2,500", callback_data="budget:2500:99999")],
+            [InlineKeyboardButton("Under $50", callback_data="budget:0:50")],
+            [InlineKeyboardButton("$50 - $100", callback_data="budget:50:100")],
+            [InlineKeyboardButton("Over $100", callback_data="budget:100:999999")],
             [InlineKeyboardButton("⬅️ Back to Menu", callback_data="menu:main")],
         ]
     return InlineKeyboardMarkup(rows)
-
 
 def build_language_keyboard() -> InlineKeyboardMarkup:
     """Build language switcher buttons."""
@@ -86,18 +82,19 @@ def build_language_keyboard() -> InlineKeyboardMarkup:
             [InlineKeyboardButton("⬅️ Back / ត្រឡប់", callback_data="menu:main")],
         ]
     )
-
-
 def build_product_list_keyboard(
     products: Sequence[Product], lang: str = "en"
 ) -> InlineKeyboardMarkup:
     """Build clickable buttons for each listed product plus navigation."""
     code = normalize_language(lang)
     rows: list[list[InlineKeyboardButton]] = []
-    for product in products[:6]:
-        label = f"📷 {product.name} (${product.price_usd:,.0f})"
+    for product in products:
+        if product.price_usd > 0:
+            price_text = f"${product.price_usd:,.2f}".removesuffix(".00")
+        else:
+            price_text = "សួរតម្លៃ" if code == "km" else "Ask Price"
+        label = f"📷 {product.name} ({price_text})"
         rows.append([InlineKeyboardButton(label, callback_data=f"prod:{product.id}")])
-
     nav_row = [
         InlineKeyboardButton(
             "📂 ប្រភេទ" if code == "km" else "📂 Categories",
@@ -110,7 +107,6 @@ def build_product_list_keyboard(
     ]
     rows.append(nav_row)
     return InlineKeyboardMarkup(rows)
-
 
 def build_product_detail_keyboard(product: Product, lang: str = "en") -> InlineKeyboardMarkup:
     """Build action buttons for a specific camera/product card."""
@@ -125,6 +121,12 @@ def build_product_detail_keyboard(product: Product, lang: str = "en") -> InlineK
                 InlineKeyboardButton("⬅️ ត្រឡប់ទៅប្រភេទ", callback_data=f"cat:{product.category}"),
                 InlineKeyboardButton("🏠 ម៉ឺនុយដើម", callback_data="menu:main"),
             ],
+            [
+                InlineKeyboardButton(
+                    "ស្នើសុំបញ្ជាទិញ",
+                    callback_data=f"order:{product.id}",
+                )
+            ]
         ]
     else:
         rows = [
@@ -136,9 +138,14 @@ def build_product_detail_keyboard(product: Product, lang: str = "en") -> InlineK
                 InlineKeyboardButton("⬅️ Back to Category", callback_data=f"cat:{product.category}"),
                 InlineKeyboardButton("🏠 Main Menu", callback_data="menu:main"),
             ],
+            [
+                InlineKeyboardButton(
+                    "Request Order",
+                    callback_data=f"order:{product.id}",
+                )
+            ]
         ]
     return InlineKeyboardMarkup(rows)
-
 
 def build_contact_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
     """Build keyboard for store info & human escalation."""
@@ -151,7 +158,6 @@ def build_contact_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
             [InlineKeyboardButton(menu_label, callback_data="menu:main")],
         ]
     )
-
 
 def keyboard_for_reply(reply: BotReply) -> Optional[InlineKeyboardMarkup]:
     """Select the appropriate inline keyboard for a ResponseService BotReply."""

@@ -1,8 +1,10 @@
+import asyncio
 from dataclasses import dataclass
 import logging
 from typing import Optional, Sequence
 
 from google import genai
+from google.genai import types
 
 from app.config.settings import get_settings
 from app.database.models import ConversationMessage
@@ -11,6 +13,8 @@ from app.utils.language import normalize_language
 logger = logging.getLogger(__name__)
 
 _PLACEHOLDER_KEYS = {"", "your_gemini_api_key_here", "changeme"}
+_GEMINI_HTTP_TIMEOUT_MS = 25_000
+_GEMINI_CALL_TIMEOUT_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -68,8 +72,16 @@ class AIService:
     ) -> str:
         sections = [f"CATALOG CONTEXT:\n{catalog_context}"]
         if include_history and history:
-            turns = [f"{msg.role.upper()}: {msg.message_text}" for msg in history[-6:]]
-            sections.append("RECENT CONVERSATION:\n" + "\n".join(turns))
+            recent = list(history)
+            if (
+                recent
+                and recent[-1].role == "user"
+                and recent[-1].message_text == user_message
+            ):
+                recent = recent[:-1]
+            if recent:
+                turns = [f"{msg.role.upper()}: {msg.message_text}" for msg in recent[-6:]]
+                sections.append("RECENT CONVERSATION:\n" + "\n".join(turns))
         sections.append(f"CUSTOMER MESSAGE:\n{user_message}")
         return "\n\n".join(sections)
 
@@ -81,7 +93,7 @@ class AIService:
         history: Sequence[ConversationMessage] = (),
         previous_interaction_id: Optional[str] = None,
     ) -> Optional[AIResponse]:
-        """Generate an AI reply via Gemini Interactions API.
+        """Generate an AI reply via Gemini generate_content API.
 
         Returns None if Gemini is not configured or unavailable so the caller can
         gracefully fall back to deterministic catalog results.
@@ -91,53 +103,38 @@ class AIService:
             return None
 
         system_instruction = self._build_system_instruction(language)
-        generation_config = {
-            "temperature": self._settings.gemini_temperature,
-            "max_output_tokens": self._settings.gemini_max_output_tokens,
-        }
-
-        # Try stateful interaction first when a previous_interaction_id exists;
-        # if expired or rejected, retry cleanly with DB conversation history.
-        if previous_interaction_id:
-            try:
-                prompt = self._build_prompt_input(
-                    user_message=user_message,
-                    catalog_context=catalog_context,
-                    history=history,
-                    include_history=False,
-                )
-                interaction = await self._client.aio.interactions.create(
-                    model=self._settings.gemini_model,
-                    system_instruction=system_instruction,
-                    input=prompt,
-                    previous_interaction_id=previous_interaction_id,
-                    generation_config=generation_config,
-                )
-                text = (interaction.output_text or "").strip()
-                if text:
-                    return AIResponse(text=text, interaction_id=interaction.id)
-            except Exception as exc:
-                logger.warning(
-                    "Stateful Gemini interaction failed (%s); retrying statelessly.", exc
-                )
+        prompt = self._build_prompt_input(
+            user_message=user_message,
+            catalog_context=catalog_context,
+            history=history,
+            include_history=True,
+        )
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=self._settings.gemini_temperature,
+            max_output_tokens=self._settings.gemini_max_output_tokens,
+            http_options=types.HttpOptions(timeout=_GEMINI_HTTP_TIMEOUT_MS),
+        )
 
         try:
-            prompt = self._build_prompt_input(
-                user_message=user_message,
-                catalog_context=catalog_context,
-                history=history,
-                include_history=True,
+            response = await asyncio.wait_for(
+                self._client.aio.models.generate_content(
+                    model=self._settings.gemini_model,
+                    contents=prompt,
+                    config=config,
+                ),
+                timeout=_GEMINI_CALL_TIMEOUT_SECONDS,
             )
-            interaction = await self._client.aio.interactions.create(
-                model=self._settings.gemini_model,
-                system_instruction=system_instruction,
-                input=prompt,
-                generation_config=generation_config,
-            )
-            text = (interaction.output_text or "").strip()
+            text = (response.text or "").strip()
             if not text:
                 return None
-            return AIResponse(text=text, interaction_id=interaction.id)
+            return AIResponse(text=text, interaction_id=None)
+        except asyncio.TimeoutError:
+            logger.warning(
+                "Gemini API call timed out after %.1fs; falling back to catalog search.",
+                _GEMINI_CALL_TIMEOUT_SECONDS,
+            )
+            return None
         except Exception:
-            logger.exception("Gemini Interactions API call failed.")
+            logger.exception("Gemini generate_content API call failed.")
             return None

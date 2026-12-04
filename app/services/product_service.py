@@ -17,7 +17,9 @@ class ProductService:
     async def get_product(self, product_id: int) -> Optional[Product]:
         return await self._repo.get_by_id(product_id)
 
-    async def list_by_category(self, category: str, limit: int = 12) -> Sequence[Product]:
+    async def list_by_category(
+        self, category: str, limit: Optional[int] = 12
+    ) -> Sequence[Product]:
         return await self._repo.list_active(category=category, limit=limit)
 
     async def list_by_budget(
@@ -30,6 +32,7 @@ class ProductService:
             min_price=min_price,
             max_price=max_price,
             in_stock_only=False,
+            exclude_unpriced=True,
             limit=limit,
         )
 
@@ -51,10 +54,11 @@ class ProductService:
         lines: list[str] = []
         for item in products:
             stock_status = f"In stock ({item.stock_qty} units)" if item.stock_qty > 0 else "Out of stock (pre-order available)"
+            price_text = f"${item.price_usd:.2f}" if item.price_usd > 0 else "Contact staff for quote"
             specs_text = json.dumps(item.specs, ensure_ascii=False) if item.specs else "{}"
             lines.append(
                 f"- SKU: {item.sku} | Name: {item.name} | Brand: {item.brand} | "
-                f"Category: {item.category} | Price: ${item.price_usd:.2f} | "
+                f"Category: {item.category} | Price: {price_text} | "
                 f"Stock: {stock_status} | Warranty: {item.warranty_months} months | "
                 f"Specs: {specs_text} | Summary: {item.description_en}"
             )

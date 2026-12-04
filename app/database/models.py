@@ -70,6 +70,7 @@ class Product(Base):
     specs: Mapped[dict[str, Any]] = mapped_column(JSONVariant, default=dict, nullable=False)
     description_en: Mapped[str] = mapped_column(Text, default="", nullable=False)
     description_km: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    image_filename: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -99,7 +100,7 @@ class ConversationMessage(Base):
 
 
 class InquiryTicket(Base):
-    """Tracks customer quote requests, reservations, and human handoffs."""
+    """Tracks customer order requests, quotes, reservations, and human handoffs."""
 
     __tablename__ = "inquiry_tickets"
 

@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Optional
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -58,11 +59,50 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 
 async def init_db() -> None:
-    """Create database tables if they do not exist."""
+    """Create database tables and apply additive schema migrations."""
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-
+        await conn.execute(
+            text(
+                "ALTER TABLE products "
+                "ADD COLUMN IF NOT EXISTS image_filename VARCHAR(255)"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_open_order_request_per_customer_product "
+                "ON inquiry_tickets (customer_id, product_id) "
+                "WHERE inquiry_type = 'order_request' AND status = 'open'"
+            )
+        )
+        await conn.execute(
+            text(
+                "UPDATE products "
+                "SET image_filename = :replacement_filename "
+                "WHERE sku = :sku AND image_filename = :oversized_filename"
+            ),
+            {
+                "replacement_filename": (
+                    "043 IMOU_Cruiser_Pano_Z_13MP_1080_1080 - Copy.png"
+                ),
+                "sku": "IMOU-CRUISER-PANO-Z-13MP",
+                "oversized_filename": (
+                    "042 IMOU_Cruiser_Pano_Z_13MP_1080_1080_202610002.png"
+                ),
+            },
+        )
+        await conn.execute(
+            text(
+                "UPDATE products "
+                "SET image_filename = :image_filename "
+                "WHERE sku = :sku AND image_filename IS NULL"
+            ),
+            {
+                "image_filename": "015 DK2_2MP_Feature 1080_1080_202610002.png",
+                "sku": "IMOU-RANGER2CPRO-5MP",
+            },
+        )
 
 async def close_db() -> None:
     """Dispose the database engine and clear cached factories."""

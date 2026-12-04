@@ -20,16 +20,25 @@ from app.utils.message_formatter import (
 
 _HUMAN_HANDOFF_KEYWORDS = (
     "talk to staff",
-    "human",
-    "agent",
+    "speak to staff",
+    "contact staff",
+    "talk to human",
+    "speak with human",
+    "human agent",
+    "human support",
+    "live agent",
     "salesperson",
+    "sales staff",
     "real person",
-    "staff",
-    "បុគ្គលិក",
+    "customer service",
     "អ្នកលក់",
     "និយាយជាមួយមនុស្ស",
     "ជួបបុគ្គលិក",
+    "និយាយជាមួយបុគ្គលិក",
+    "ទាក់ទងបុគ្គលិក",
 )
+
+_HUMAN_HANDOFF_EXACT = frozenset({"staff", "human", "agent", "បុគ្គលិក"})
 
 _CONTACT_KEYWORDS = (
     "address",
@@ -173,7 +182,7 @@ class ResponseService:
             telegram_user_id, username, first_name, last_name
         )
         lang = normalize_language(customer.preferred_language)
-        products = await self._product_svc.list_by_category(category=category, limit=10)
+        products = await self._product_svc.list_by_category(category=category, limit=None)
         label = get_category_label(category, lang)
         header = f"📂 <b>{escape_html(label)}</b>"
         return BotReply(
@@ -279,6 +288,57 @@ class ResponseService:
             notify_admin_text=admin_text,
         )
 
+    async def handle_order_request(
+        self,
+        telegram_user_id: int,
+        username: Optional[str],
+        first_name: Optional[str],
+        last_name: Optional[str],
+        product_id: int,
+    ) -> BotReply:
+        customer = await self.register_customer(
+            telegram_user_id, username, first_name, last_name
+        )
+        lang = normalize_language(customer.preferred_language)
+        product = await self._product_svc.get_product(product_id)
+        if product is None:
+            return BotReply(
+                text=t("product_not_found", lang),
+                language=lang,
+                keyboard_mode="main",
+            )
+
+        ticket, created = await self._conv_svc.create_order_request(
+            customer=customer,
+            product_id=product.id,
+        )
+        customer_label = f"@{username}" if username else (first_name or str(telegram_user_id))
+        admin_text = None
+        if created:
+            admin_text = (
+                f"🔔 New Order Request #{ticket.id}\n"
+                f"Customer: {customer_label} (ID: {telegram_user_id})\n"
+                f"Product: {product.name} ({product.sku})\n"
+                "Status: awaiting staff confirmation; no payment was collected."
+            )
+
+        confirmation_key = (
+            "order_request_created" if created else "order_request_exists"
+        )
+        return BotReply(
+            text=t(
+                confirmation_key,
+                lang,
+                ticket_id=ticket.id,
+                product_name=escape_html(product.name),
+            ),
+            language=lang,
+            keyboard_mode="main",
+            selected_product=product,
+            ticket=ticket,
+            notify_admin_text=admin_text,
+        )
+
     async def handle_text_message(
         self,
         telegram_user_id: int,
@@ -297,7 +357,9 @@ class ResponseService:
             await self._customer_svc.set_language(customer, lang)
 
         lowered = text.lower().strip()
-        if any(kw in lowered for kw in _HUMAN_HANDOFF_KEYWORDS):
+        if lowered in _HUMAN_HANDOFF_EXACT or any(
+            kw in lowered for kw in _HUMAN_HANDOFF_KEYWORDS
+        ):
             await self._conv_svc.log_user_message(
                 customer, chat_id, text, lang, intent="human_handoff"
             )

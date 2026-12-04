@@ -7,10 +7,10 @@ _KHMER_CHAR_RE = re.compile(r"[\u1780-\u17FF\u19E0-\u19FF]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 
 CATEGORY_LABELS: dict[str, dict[str, str]] = {
-    "mirrorless": {"en": "Mirrorless Cameras", "km": "កាមេរ៉ា Mirrorless"},
-    "dslr": {"en": "DSLR Cameras", "km": "កាមេរ៉ា DSLR"},
-    "lens": {"en": "Lenses", "km": "កែវលែន (Lens)"},
-    "action_drone": {"en": "Action Cams & Drones", "km": "កាមេរ៉ា Action & ដ្រូន"},
+    "camera": {"en": "Cameras", "km": "កាមេរ៉ា "},
+    "networking": {"en": "Networking", "km": "ឧបករណ៍បណ្ដាញ"},
+    "network_cable": {"en": "Network cable", "km": "ខ្សែបណ្ដាញ"},
+    "micro_memmory": {"en": "Micro Memory", "km": "ម៉េម៉ូរី​ស"},
     "accessory": {"en": "Accessories", "km": "គ្រឿងបន្ថែម (Accessories)"},
 }
 
@@ -57,6 +57,18 @@ TEXTS: dict[str, dict[str, str]] = {
             "✅ <b>Request received!</b> (Ticket #{ticket_id})\n"
             "Our sales team will follow up with you shortly regarding <b>{subject}</b>.\n\n"
             "📞 Urgent? Call us at {shop_phone}"
+        ),
+        "order_request_created": (
+            "✅ <b>Order request sent!</b> (Ticket #{ticket_id})\n"
+            "Staff will confirm availability and payment details for <b>{product_name}</b>. "
+            "No payment has been taken."
+        ),
+        "order_request_exists": (
+            "ℹ️ You already have an open order request for <b>{product_name}</b> "
+            "(Ticket #{ticket_id}). No additional request or payment was made."
+        ),
+        "order_request_private_chat": (
+            "Please open a private chat with me to receive details about your request."
         ),
         "handoff_created": (
             "🙋 <b>Staff notified!</b> (Ticket #{ticket_id})\n"
@@ -111,6 +123,18 @@ TEXTS: dict[str, dict[str, str]] = {
             "✅ <b>ទទួលបានសំណើរួចរាល់!</b> (លេខសំបុត្រ #{ticket_id})\n"
             "ក្រុមការងារលក់របស់យើងនឹងទាក់ទងទៅលោកអ្នកវិញឆាប់ៗអំពី <b>{subject}</b>។\n\n"
             "📞 បន្ទាន់? សូមទូរស័ព្ទមក {shop_phone}"
+        ),
+        "order_request_created": (
+            "✅ បានទទួលសំណើបញ្ជាទិញហើយ! (លេខសំណើ #{ticket_id})\n"
+            "បុគ្គលិកនឹងបញ្ជាក់អំពីស្តុក និងព័ត៌មានបង់ប្រាក់សម្រាប់ <b>{product_name}</b>។ "
+            "មិនទាន់មានការបង់ប្រាក់ទេ។"
+        ),
+        "order_request_exists": (
+            "ℹ️ មានសំណើបញ្ជាទិញកំពុងដំណើរការសម្រាប់ <b>{product_name}</b> រួចហើយ "
+            "(លេខសំណើ #{ticket_id})។ មិនបានបង្កើតសំណើថ្មី ឬទទួលការបង់ប្រាក់ទេ។"
+        ),
+        "order_request_private_chat": (
+            "សូមបើកសន្ទនាឯកជនជាមួយខ្ញុំ ដើម្បីទទួលព័ត៌មានលម្អិតអំពីសំណើរបស់អ្នក។"
         ),
         "handoff_created": (
             "🙋 <b>បានជូនដំណឹងដល់បុគ្គលិករួចរាល់!</b> (លេខសំបុត្រ #{ticket_id})\n"

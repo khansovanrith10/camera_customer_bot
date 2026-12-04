@@ -32,10 +32,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/camera_bot"
 
     # Shop metadata
-    shop_name: str = "Camera Store"
-    shop_phone: str = "+855 12 345 678"
-    shop_location: str = "Phnom Penh, Cambodia"
-    shop_hours: str = "Mon-Sun, 8:30 AM - 7:00 PM"
+    shop_name: str = "Trada Technology"
+    shop_phone: str = "+855 963870566"
+    shop_location: str = "Street 1966, Phnom Penh"
+    shop_hours: str = "Mon-Sat, 8:00 AM - 5:00 PM"
 
     # General
     default_language: str = "en"

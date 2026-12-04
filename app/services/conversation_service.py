@@ -7,7 +7,7 @@ from app.database.repository import ConversationRepository, InquiryRepository
 
 
 class ConversationService:
-    """Logs customer chat turns and manages quote/handoff tickets."""
+    """Logs chat turns and manages order, quote, and handoff tickets."""
 
     def __init__(self, session: AsyncSession) -> None:
         self._conv_repo = ConversationRepository(session)
@@ -66,4 +66,12 @@ class ConversationService:
             inquiry_type=inquiry_type,
             product_id=product_id,
             notes=notes,
+        )
+
+    async def create_order_request(
+        self, customer: Customer, product_id: int
+    ) -> tuple[InquiryTicket, bool]:
+        return await self._inquiry_repo.create_order_request(
+            customer_id=customer.id,
+            product_id=product_id,
         )
